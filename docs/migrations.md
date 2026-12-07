@@ -31,3 +31,4 @@ When the check fails, delete everything the row lists, then the row.
 
 | Migration | Repairs | Delete with it |
 | --------- | ------- | -------------- |
+| `SupportReminderMigration` | `general.supportReminders` left in `settings.json`, which the import reports as unknown on every launch, the orphaned `supportReminders` default and `support-reminder.json` in Application Support | its call in `AppCore.start()`, `Tests/TinycastTests/Migrations/SupportReminderMigrationTests.swift` and its testing.md row |

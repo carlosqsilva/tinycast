@@ -24,7 +24,6 @@ struct AboutView: View {
                 .settingsAnchor(.aboutAbout)
                 updates
                 links
-                support
             }
             .formStyle(.grouped)
             .settingsScrollTarget(.about)
@@ -119,28 +118,7 @@ struct AboutView: View {
         }
     }
 
-    private var support: some View {
-        Section {
-            HStack(spacing: Theme.Spacing.xl) {
-                tile("heart.fill", tint: Theme.Colors.brand)
-                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                    SettingsRowTitle(.aboutLinks, "Support")
-                        .font(.body.weight(.medium))
-                    Text("If it earns a place on your Mac, consider supporting its development.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: Theme.Spacing.lg)
-                Button("Support…") { mainApp.send(.showSupport) }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Theme.Colors.brand)
-            }
-            .padding(.vertical, Theme.Spacing.xs)
-        }
-    }
-
-    /// Both tints are fixed hues, so an alpha on them holds up in both appearances.
+    /// The tint is a fixed hue, so an alpha on it holds up in both appearances.
     private func tile(_ symbol: String, tint: Color) -> some View {
         RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
             .fill(tint.opacity(0.16))
