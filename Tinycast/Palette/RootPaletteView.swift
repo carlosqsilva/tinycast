@@ -113,6 +113,8 @@ struct RootPaletteView: View {
                 vm: vm, metrics: metrics, openActions: openActions)
         case .meetingDetails:
             return MeetingDetailsScreen(store: calendarStore, core: core)
+        case .flightDetails:
+            return FlightDetailsScreen(widgets: core.widgets)
         case .clipboard:
             return ClipboardScreen(
                 store: store, core: core, vm: vm, openActions: openActions,
@@ -926,7 +928,10 @@ struct RootPaletteView: View {
                     accessory, isOpen: openMenu == .extensionAccessory,
                     action: toggleExtensionSearchAccessory)
             }
-            if isCollapsed { UpdatePill() }
+            if isCollapsed {
+                RaycastBackupNotice.Pill(readNotice: core.showRaycastBackupNotice)
+                UpdatePill()
+            }
             // The slack above and below, so the pill stays concentric with the capsule.
             headerGutter(width: isCollapsed ? metrics.size.headerPadding : metrics.spacing.md * 2)
         }
@@ -1074,7 +1079,7 @@ struct RootPaletteView: View {
             (!screen.rows.isEmpty || screen.actsWithoutRows) && screen.hasPrimaryAction(at: sel)
         return bottomBar(
             pillLabel: screen.primaryActionTitle, showActionGroup: showActionGroup,
-            formPrimaryShortcut: screen.hidesSearchField && screen.actsWithoutRows,
+            formPrimaryShortcut: vm.mode.isNativeEditor || isExtensionForm,
             primaryActionEnabled: screen.isPrimaryActionEnabled(at: sel),
             showActions: screen.hasActions(at: sel))
     }
@@ -1087,6 +1092,7 @@ struct RootPaletteView: View {
         HStack(spacing: 0) {
             HStack(spacing: 0) {
                 appMenuButton
+                RaycastBackupNotice.Pill(readNotice: core.showRaycastBackupNotice)
                 UpdatePill()
             }
             .modifier(ExtensionToastSlot(extensions: extensions, showing: vm.mode == .extensionCommand))
