@@ -19,11 +19,9 @@ forgotten.
 - **`snippetsEnabled` is excluded, and that is a security control.** It doubles as consent to keystroke
   listening, so an imported file must not be able to grant it. A `Mirror` or a macro is the wrong
   answer: neither can be read to check what is covered.
-- **A flag that grants a capability is never carried by a backup**, whether it is excluded from
-  `SettingsBackupCoverage` like `snippetsEnabled` or kept out of `AppSettings` entirely. Importing a
-  config must not be able to grant something the user never granted. `FallbackStore` is the second
-  case: its order and checkboxes live on their own `UserDefaults` keys precisely so an import cannot
-  arm **Run Shell Command** in someone's launcher. This change adds _content_, never a capability.
+- **A backup cannot grant a capability.** `SettingsBackupCoverage` excludes `snippetsEnabled` and
+  `extensionsEnabled`. `FallbackStore` keeps its order and checkboxes on separate `UserDefaults`
+  keys outside `AppSettings`, so an import cannot enable **Run Shell Command** in the launcher.
 - **A ticked category applies only its own fields.** Import reads every JSON file back through
   `slice(for:)`, so a crafted `settings.json` that also names custom commands cannot restore them
   unless **Custom Commands** is ticked and `confirmExecutableImport` is answered. `BackupArchiveTests`
@@ -36,12 +34,11 @@ forgotten.
 - **The file carries a format version and a reader accepts only its own.** That is a guard, not a
   migration: the comparison is `==`, so an older and a newer file fail identically and by the same
   statement. Writing it any other way is the first line of a backup-format migration, and there is none.
-- **Extensions, custom quick actions, chat presets, AI chat history, MCP servers, dictation, Keychain
-  material and anything in `Caches` never travel.** An extension is third-party code and third-party
-  data; a custom action and a preset follow their own features' invariants
-  ([quick-actions.md](quick-actions.md), [ai.md](ai.md)); chat history and API keys stay on the Mac
-  that had them; a cache regenerates on its own. `BackupExclusion` lists each in the pane, so the
-  rule is visible rather than a silent gap.
+- **Custom quick actions, chat presets, AI chat history, MCP servers, dictation, Keychain material
+  and anything in `Caches` never travel.** A custom action and a preset follow their own features'
+  invariants ([quick-actions.md](quick-actions.md), [ai.md](ai.md)); chat history and API keys stay
+  on the Mac that had them; a cache regenerates on its own. `BackupExclusion` lists each in the
+  pane, so the rule is visible rather than a silent gap.
 - **`BackupCategory` names every category, and its `descriptor` switch is exhaustive.** A new case
   fails to build until it names a label, a symbol, a tint, a bundle subpath (its JSON file or its
   directory) and a count noun, the same bargain `AppEntry.Kind` makes, and why the bundle layout is
@@ -133,7 +130,7 @@ until the import finishes. `BackupStaging` sweeps trees left by crashes after a 
 
 `SettingsBackupTests` asserts that every `AppSettingsKey` appears in exactly one table, that no field
 claims a key twice, that every exclusion names a real key and carries a non-empty reason, and that each
-capability-granting key (`snippetsEnabled`, `extensionsEnabled`, `calendarEnabled`,
+capability-granting key (`snippetsEnabled`, `calendarEnabled`,
 `autoJoinMeetings`, `cameraPreview`, `quickActionsEnabled`) is named individually as excluded. The
 duplication between `AppSettings` and this file is the point: it forces a decision about every new
 setting rather than defaulting it into a backup.

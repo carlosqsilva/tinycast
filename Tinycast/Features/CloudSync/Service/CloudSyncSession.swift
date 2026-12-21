@@ -17,17 +17,18 @@ final class CloudSyncSession: CKSyncEngineDelegate {
     private static let logger = Logger(subsystem: "com.tinycast", category: "CloudSync")
 
     /// Everything this build syncs; when it grows, older builds' skipped records are fetched again.
-    static let catalog = SyncVersion.of(
+    private static let catalog = SyncVersion.of(
         Data(
             (SyncSourceID.allCases.map(\.rawValue) + SyncSettingScope.syncedKeys).joined(separator: ",").utf8)
     )
 
-    private let container: CKContainer
     private let store: CloudSyncStateStore
     private let sources: [SyncSourceID: any SyncSource]
     private let isEnabled: (SyncCategory) -> Bool
     private let onEvent: (Event) -> Void
-    private let assetDirectory = AppPaths.caches().appending(path: "CloudSync", directoryHint: .isDirectory)
+    private lazy var assetDirectory = AppPaths.caches().appending(
+        path: "CloudSync", directoryHint: .isDirectory)
+    private var database: CKDatabase?
     private var engine: CKSyncEngine?
     private var applying: [SyncSourceID: SyncChanges] = [:]
     private var isJoining = false
@@ -35,10 +36,9 @@ final class CloudSyncSession: CKSyncEngineDelegate {
     private var lastSynced: Date?
 
     init(
-        container: CKContainer, store: CloudSyncStateStore, sources: [any SyncSource],
+        store: CloudSyncStateStore, sources: [any SyncSource],
         isEnabled: @escaping (SyncCategory) -> Bool, onEvent: @escaping (Event) -> Void
     ) {
-        self.container = container
         self.store = store
         self.sources = Dictionary(uniqueKeysWithValues: sources.map { ($0.id, $0) })
         self.isEnabled = isEnabled
@@ -47,11 +47,12 @@ final class CloudSyncSession: CKSyncEngineDelegate {
 
     // MARK: Lifecycle
 
-    func start() async {
+    func start(database: CKDatabase) async {
+        self.database = database
         if store.state.engine == nil || needsJoin {
             await join()
         } else {
-            makeEngine()
+            makeEngine(database: database)
             await syncAll()
         }
     }
@@ -59,16 +60,19 @@ final class CloudSyncSession: CKSyncEngineDelegate {
     func stop() async {
         let retiring = engine
         engine = nil
+        database = nil
         await retiring?.cancelOperations()
     }
 
     /// Fetches everything from the start, merging what this Mac has into what iCloud holds.
     func join() async {
+        guard let database else { return }
         isJoining = true
         report(.syncing(initial: true))
         await engine?.cancelOperations()
+        guard database === self.database else { return }
         store.update { $0.engine = nil }
-        makeEngine()
+        makeEngine(database: database)
         guard let fresh = self.engine else { return }
         do {
             try await fresh.fetchChanges()
@@ -197,7 +201,7 @@ final class CloudSyncSession: CKSyncEngineDelegate {
 
     // MARK: Receiving
 
-    private func receive(_ records: [CKRecord], deletions: [String]) async {
+    func receive(_ records: [CKRecord], deletions: [String]) async {
         var arrivals: [SyncSourceID: SyncChanges] = [:]
         var superseded: Set<String> = []
         for record in records {
@@ -344,7 +348,7 @@ final class CloudSyncSession: CKSyncEngineDelegate {
         store.update { entry = $0.ledger.willSend(name) }
         guard
             let entry, entry.pending == .save, syncEngine === engine,
-            let payload = await sources[entry.source]?.payload(for: entry.key),
+            let payload = await sources[entry.source]?.payload(for: entry.key), syncEngine === engine,
             let record = try? CloudSyncRecordCodec.record(
                 named: name, systemFields: entry.systemFields, key: entry.key, payload: payload,
                 modifiedAt: entry.modifiedAt, assetDirectory: assetDirectory)
@@ -404,9 +408,9 @@ final class CloudSyncSession: CKSyncEngineDelegate {
             || SyncCategory.allCases.contains { isEnabled($0) && !store.state.ledger.joined.contains($0) }
     }
 
-    private func makeEngine() {
+    private func makeEngine(database: CKDatabase) {
         var configuration = CKSyncEngine.Configuration(
-            database: container.privateCloudDatabase, stateSerialization: store.state.engine, delegate: self)
+            database: database, stateSerialization: store.state.engine, delegate: self)
         configuration.automaticallySync = true
         let engine = CKSyncEngine(configuration)
         if store.state.engine == nil {

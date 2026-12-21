@@ -1,3 +1,5 @@
+import CalculatorEngine
+import FileIndexing
 import SwiftUI
 
 /// The root search: favorites, meetings, suggestions, then one section per kind, led by any card.
@@ -9,17 +11,14 @@ struct LauncherScreen: PaletteScreen {
     let vm: PaletteState
     /// Sampled by `openActions`, so Restart and Quit can't move while the menu is up.
     let running: Bool
-    /// The join card's meeting, resolved by the coordinator; nil unless one is due.
-    let meeting: MeetingEvent?
-    let now: Date
     let openActions: () -> Void
     let openArgumentOptions: (String) -> Void
     /// Called when an action reorders the list, so the highlight scrolls back into view.
     let scrollToFollow: () -> Void
 
     private let results: [AppEntry]
-    private let calc: CalcResult?
-    private let color: ColorValue?
+    private let leadCard: LauncherList.LeadCard?
+    private let meetingID: String?
     /// Only the empty query pins favorites — a category shows its sections without one of its own.
     private let pinsFavorites: Bool
     private let pinnedFavorites: [FavoritesStore.Item]
@@ -37,7 +36,7 @@ struct LauncherScreen: PaletteScreen {
     var hasWidgets: Bool { !widgetSlots.isEmpty }
     private var cardIndex: Int { hasWidgets ? 1 : 0 }
     var widgetNavigation: WidgetNavigation {
-        WidgetNavigation(slots: widgetSlots, meetingID: meeting?.id, isPoppedToRoot: vm.isPoppedToRoot)
+        WidgetNavigation(slots: widgetSlots, meetingID: meetingID, isPoppedToRoot: vm.isPoppedToRoot)
     }
     private let entryStart: Int
     var landingSelection: Int { WidgetNavigation.landing(hasWidgets: hasWidgets, count: rows.count) }
@@ -51,7 +50,7 @@ struct LauncherScreen: PaletteScreen {
 
     func move(_ delta: Int, axis: PaletteAxis, from selection: Int) -> Int? {
         guard axis == .horizontal, selection == 0, let selectedWidget else { return nil }
-        vm.selectedWidget = core.settings.widgetLayout.adjacent(to: selectedWidget, by: delta)
+        vm.selectedWidget = core.widgets.layout.adjacent(to: selectedWidget, by: delta)
         return 0
     }
 
@@ -68,14 +67,17 @@ struct LauncherScreen: PaletteScreen {
         self.core = core
         self.vm = vm
         self.running = running
-        self.now = now
         self.openActions = openActions
         self.openArgumentOptions = openArgumentOptions
         self.scrollToFollow = scrollToFollow
 
         // Listed even when hidden from search: the shortcut that opened it must still be answered.
-        let pinned = vm.argumentEntryID.flatMap(core.customCommands.command(entryID:))
-            .map(AppEntry.init).flatMap { $0.name == vm.query ? $0 : nil }
+        let pinned = vm.argumentEntryID.flatMap { id -> AppEntry? in
+            if id.hasPrefix(ExtensionCommandID.entryIDPrefix) {
+                return core.extensionCoordinator.entries.first { $0.id == id }
+            }
+            return core.customCommands.command(entryID: id).map(AppEntry.init)
+        }.flatMap { $0.name == vm.query ? $0 : nil }
         let ordered =
             pinned.map { AppIndex.Results(entries: [$0], matchCount: 1) }
             ?? appIndex.orderedResults(
@@ -93,7 +95,6 @@ struct LauncherScreen: PaletteScreen {
         let calc =
             pinned == nil
             ? CalcMemo.evaluate(vm.query, rates: currencyRates.rates, format: core.calcNumberFormat) : nil
-        // After the calculator: `#FF5733` is never arithmetic, so the two can't both answer.
         let color = calc == nil && pinned == nil ? ColorValue.parse(vm.query) : nil
         let files = pinned == nil ? core.fileSearchCoordinator.launcherFiles(for: vm.query) : []
         let fallbacks = core.fallbackCoordinator.entries(for: vm.query)
@@ -102,32 +103,47 @@ struct LauncherScreen: PaletteScreen {
             entries: Array(results.prefix(ordered.favoriteCount)),
             files: pinsFavorites ? core.fileSearchCoordinator.favoriteFiles : [])
         results.removeFirst(ordered.favoriteCount)
-        let entries =
-            pinnedFavorites.map(Row.init) + results.map(Row.entry) + files.map(Row.file)
-            + fallbacks.map { Row.fallback($0.fallback, $0.entry) }
         let meeting = pinsFavorites ? meeting : nil
-        self.meeting = meeting
+        meetingID = meeting?.id
         self.results = results
-        self.calc = calc
         self.files = files
         self.fallbacks = fallbacks
-        self.color = color
         self.pinsFavorites = pinsFavorites
         self.pinnedFavorites = pinnedFavorites
         self.meetingCount = pinsFavorites ? ordered.meetingCount : 0
         self.suggestionCount = pinsFavorites ? ordered.suggestionCount : 0
         self.matchCount = matchCount
-        widgetSlots = vm.query.isEmpty ? core.settings.widgetLayout.visible : []
-        var prefix: [Row] = widgetSlots.isEmpty ? [] : [.widgets]
+        widgetSlots = vm.query.isEmpty ? core.widgets.layout.visible : []
         if let calc {
-            prefix.append(.calc(calc))
+            leadCard = .calc(calc)
         } else if let color {
-            prefix.append(.color(color))
-        } else if let meeting {
-            prefix.append(.meeting(meeting))
+            leadCard = .color(color)
+        } else {
+            leadCard = meeting.map { .meeting($0, now: now) }
         }
-        entryStart = prefix.count
-        self.rows = prefix.isEmpty ? entries : prefix + entries
+        (rows, entryStart) = Self.makeRows(
+            hasWidgets: !widgetSlots.isEmpty, card: leadCard, favorites: pinnedFavorites,
+            results: results, files: files, fallbacks: fallbacks)
+    }
+
+    static func makeRows(
+        hasWidgets: Bool, card: LauncherList.LeadCard?, favorites: [FavoritesStore.Item],
+        results: [AppEntry], files: [FileSearchResult], fallbacks: [(fallback: Fallback, entry: AppEntry)]
+    ) -> (rows: [Row], entryStart: Int) {
+        var rows: [Row] = []
+        if hasWidgets { rows.append(.widgets) }
+        switch card {
+        case .calc(let result): rows.append(.calc(result))
+        case .color(let color): rows.append(.color(color))
+        case .meeting(let meeting, _): rows.append(.meeting(meeting))
+        case nil: break
+        }
+        let entryStart = rows.count
+        rows.append(contentsOf: favorites.lazy.map(Row.init))
+        rows.append(contentsOf: results.lazy.map(Row.entry))
+        rows.append(contentsOf: files.lazy.map(Row.file))
+        rows.append(contentsOf: fallbacks.lazy.map { .fallback($0.fallback, $0.entry) })
+        return (rows, entryStart)
     }
 
     /// The card is a row like any other, so the flat selection indexes `rows` with no offset.
@@ -171,14 +187,8 @@ struct LauncherScreen: PaletteScreen {
         }
     }
 
-    /// The pill carries no selection, so the screen applies the clamp the palette applies.
-    private var clampedSelection: Int {
-        let count = rows.count
-        return count == 0 ? 0 : min(max(vm.selection, 0), count - 1)
-    }
-
     var primaryActionTitle: String {
-        switch row(at: clampedSelection) {
+        switch row(at: vm.clampedSelection(rowCount: rows.count)) {
         case .widgets: return selectedWidget.map(core.widgets.primaryTitle) ?? CommandID.manageWidgets.name
         case .calc: return String(localized: "Copy Answer")
         case .color: return String(localized: "Copy Color")
@@ -212,22 +222,20 @@ struct LauncherScreen: PaletteScreen {
                 placement: .afterQuery, onOpenOptions: openArgumentOptions,
                 onSubmit: { activate(at: selection) })
         }
-        if entry.kind == .customCommand {
-            return CustomCommandArgumentsAccessory.make(
-                command: core.customCommands.command(entryID: entry.id), vm: vm,
+        if entry.kind == .extensionCommand, let id = ExtensionCommandID(entryID: entry.id),
+            let command = core.extensionCoordinator.command(for: id)
+        {
+            return ExtensionArgumentsAccessory.make(
+                command: command, entryID: entry.id, vm: vm,
                 metrics: core.settings.interfaceSize.metrics, focus: focus,
+                onOpenOptions: openArgumentOptions,
                 onSubmit: { activate(at: selection) })
         }
-        return ExtensionArgumentsAccessory.make(
-            entry: entry, coordinator: core.extensionCoordinator,
-            values: { name in headerFieldBinding(entry: entry, name: name) },
-            focus: focus, metrics: core.settings.interfaceSize.metrics,
+        guard entry.kind == .customCommand else { return nil }
+        return CustomCommandArgumentsAccessory.make(
+            command: core.customCommands.command(entryID: entry.id), vm: vm,
+            metrics: core.settings.interfaceSize.metrics, focus: focus,
             onSubmit: { activate(at: selection) })
-    }
-
-    private func headerFieldBinding(entry: AppEntry, name: String) -> Binding<String> {
-        let key = PaletteState.argumentKey(entry.id, name)
-        return Binding(get: { vm.commandArguments[key] ?? "" }, set: { vm.commandArguments[key] = $0 })
     }
 
     private func quicklink(for entry: AppEntry) -> Quicklink? {
@@ -249,12 +257,6 @@ struct LauncherScreen: PaletteScreen {
         case .calc, .meeting, .color: return true
         case .widgets, .entry, .file, .fallback, nil: return false
         }
-    }
-
-    private var leadCard: LauncherList.LeadCard? {
-        if let calc { return .calc(calc) }
-        if let color { return .color(color) }
-        return meeting.map { .meeting($0, now: now) }
     }
 
     /// An error card is selectable but has no action: it must drive neither the pill nor ⌘K.
