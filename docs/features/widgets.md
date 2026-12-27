@@ -2,8 +2,8 @@
 
 ## Invariants
 
-- The expanded launcher shows one optional row only for an empty query. An empty or hidden layout
-  consumes no space. The compact bar keeps its dimensions and its shortcut buttons.
+- Widgets occupy one row when the query is empty. Compact mode can show the same row under Search.
+  An empty or hidden layout consumes no space and restores the compact shortcut buttons.
 - The row has one selection index. Its selected card is identified by kind. The normal landing
   target is the first result after the row, including a due Join Meeting. If widgets are the only
   content, they take selection.
@@ -25,22 +25,32 @@ removing distribute the width equally. Moving and replacing carry the slot width
 **Replace** asks which slot to reuse. **Undo** restores the previous arrangement in the pane.
 Turning off **Show Widgets** preserves the layout.
 
+**Show Widgets in Compact Mode** defaults to off. In Expanded mode, the switch is disabled
+and keeps its saved value. The hint opens **General** and highlights **Window mode**.
+With the switch on and at least one visible card, the compact launcher opens with Search and
+the widget row. Search keeps keyboard focus. The shortcut buttons return in their saved order
+when the switch is off or no cards are visible.
+
 Widths use twelve tracks. Valid arrangements, including permutations, are `12`, `6+6`, `4+8`,
 `3+9`, `4+4+4`, `3+3+6` and `3+3+3+3`. The launcher uses a 64 pt row at standard interface size.
 The layout, title privacy and clock zones travel together in preferences, backups, window-mode
 sync and [settings.json](settings-file.md#layout). Choose the weather city and flight number
 separately on each Mac.
 
+Empty cards show a status above a prompt, with the widget’s icon in the top-right corner.
+Loading messages omit the icon. Idle Now Playing shows a play symbol on the left and opens
+Music on Return. Hiding titles keeps the count on Notes and AI Chat Sessions.
+
 ## Keyboard and pointer
 
 | Input | Behavior |
 | --- | --- |
-| ↑ from compact Search | Expand onto the first card. A selected compact shortcut keeps its own navigation. |
+| ↑ from compact Search | Select the first card. The shortcut bar expands to reveal it. An already visible row stays in place. |
 | ↓ from Compact | Expand onto the ordinary result or run the selected compact shortcut. |
 | Fresh ↑ from the first ordinary result | Select the widgets. Holding ↑ stops at the first ordinary result. |
 | ← and → on a widget | Select adjacent cards and stop at the ends. |
 | ↓ on a widget | Select the first ordinary result. |
-| Return and ⌘K | Run the footer action or search the selected card’s actions. Right-click selects a card and opens its actions. |
+| Return and ⌘K | Run the selected card’s primary action or search its actions. Right-click selects a card and opens its actions. |
 | ⇧⌘↑ and ⇧⌘↓ | Move through the selected card’s pages. Hover over the dots and click the upper or lower arrow to go back or forward. Scrolling moves the launcher list. |
 | ⌘+ or ⌘= and ⌘− | Change width when the selected card has a larger or smaller size available. |
 | ⌘1 through ⌘0 | Launch the existing favorite in that position. |
@@ -167,7 +177,8 @@ scratch content.
    because the accessibility label can be correct even when displayed text is clipped.
 3. Try all three graphs. Compare rates and memory with Activity Monitor over the same interval.
    Verify idle work stops while hidden, including after sleep. Check the gap on resuming.
-4. Check the row and gallery in Light and Dark at all interface sizes. Replace a fourth card,
+4. Check the row and gallery in Light and Dark at all interface sizes. At 25% width, check
+   that the status clears the corner icon and hover to read the full text. Replace a fourth card,
    undo, hide and restore the row, then relaunch. Hover over the first and last cards near a
    display edge. Check that labels stay on screen, including long track names and multi-line
    details. Move between controls and dismiss the launcher. Check for lingering tags and repeat

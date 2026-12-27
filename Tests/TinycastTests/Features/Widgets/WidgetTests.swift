@@ -8,6 +8,29 @@ import Testing
 extension WidgetsSuite {
     @Suite("Catalog")
     struct WidgetTests {
+        @Test func onlyIdlePlaybackUsesTheLeadingPlaySymbol() {
+            #expect(WidgetStatus.idle.icon == .play)
+            #expect(WidgetStatus.loading("Weather").icon == .none)
+            #expect(WidgetStatus.loading("AI Usage", detail: "Checking usage…").icon == .none)
+            let messages: [WidgetStatus] = [
+                .chooseCity, .addFlight, .calendarAccess, .calendarOff, .notesOff, .aiOff,
+                .noEvents, .noNotes, .noChats, .noUsage, .retry("Weather unavailable")
+            ]
+            for message in messages {
+                #expect(message.icon == .corner)
+            }
+        }
+
+        @Test(arguments: [LauncherWidget.notes, .chatSessions])
+        func hiddenItemsShowCountsWithoutReportingAnEmptyList(_ kind: LauncherWidget) throws {
+            let empty = try #require(WidgetStatus.recent(kind, count: 0, hideTitles: true))
+            #expect(empty.title == (kind == .notes ? "No notes yet" : "No chats yet"))
+            let hidden = try #require(WidgetStatus.recent(kind, count: 2, hideTitles: true))
+            #expect(hidden.title == kind.title)
+            #expect(hidden.detail == 2.formatted())
+            #expect(WidgetStatus.recent(kind, count: 2, hideTitles: false) == nil)
+        }
+
         @Test func aFreshUpArrowRequiresAnEmptySearchAndNoCompactShortcut() {
             func enters(
                 query: String = "", hasWidgets: Bool = true, bare: Bool = true,
@@ -38,6 +61,24 @@ extension WidgetsSuite {
             #expect(palette.selectedWidget == .network)
             palette.prepare(mode: .launcher)
             #expect(palette.selectedWidget == nil)
+        }
+
+        @MainActor @Test func compactWidgetsAreOptInAndLeaveShortcutsIntact() throws {
+            let scratch = try ScratchDefaults("compact-widgets")
+            let settings = AppSettings(defaults: scratch.defaults, domain: scratch.name)
+            settings.compactBarCommands = [.searchQuicklinks]
+            let binding = SettingsFileBinding(
+                .showWidgetsInCompactMode, settings, \.showWidgetsInCompactMode)
+            #expect(binding.read() == .bool(false))
+            #expect(binding.write(.bool(true)).isEmpty)
+            settings.compactMode = false
+            let reopened = AppSettings(defaults: scratch.defaults, domain: scratch.name)
+            #expect(!reopened.compactMode)
+            #expect(reopened.showWidgetsInCompactMode)
+            reopened.compactMode = true
+            #expect(reopened.showWidgetsInCompactMode)
+            #expect(reopened.compactBarCommands == [.searchQuicklinks])
+            #expect(SyncSettingScope.category(of: .showWidgetsInCompactMode) == .windowMode)
         }
 
         @MainActor @Test func layoutAndLocalWeatherPlaceSurviveRelaunch() throws {

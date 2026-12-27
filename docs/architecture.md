@@ -77,7 +77,7 @@ and `./Scripts/lint.sh` fails when one does. A `Model/` type that a suite cannot
 running app is the signal that an effect leaked into the decision layer.
 
 The boundary keeps effects out of decisions: `CalcEngine.evaluate` is handed a finished
-`CurrencyRates?` rather than reaching for one, which is what keeps it Foundation-only and testable.
+`CurrencyRates` value, which is what keeps it Foundation-only and testable.
 Confirmation gates live in the coordinator, never in the runner, which is why `ShellCommandRunner`
 and `SystemActionRunner` stay testable without a UI while the "are you sure?" step still cannot be bypassed.
 
@@ -101,45 +101,29 @@ discovery. Selecting a UI test runs it in Xcode’s [isolated app](testing.md#en
 
 - [CalculatorEngine](../Packages/CalculatorEngine/Package.swift) owns evaluation, number formatting,
   clock formatting, the generated tables and localized answers. The app supplies the clock, calendar,
-  regional preferences and rate snapshot. It also owns history and network access.
+  regional preferences and rate snapshots. It also owns history and network access.
 - [SyntaxHighlighting](../Packages/SyntaxHighlighting/Package.swift) returns token kinds and UTF-16
-  ranges for a code block. Chat chooses the colours and renders the text.
+  ranges for a code block. Chat and extension previews share the app's `MarkdownSyntax` colours.
 
 ## Single-owner core
 
-`AppCore.shared` (`App/AppCore.swift`) is a `@MainActor` singleton owning every long-lived thing in the
-app: the stores (`AppIndex`, `ClipboardStore`, `SnippetsStore`, `QuicklinkStore`, `CustomCommandStore`,
-`FavoritesStore`, `VisibilityStore`, `AliasStore`, `LauncherRankingStore`, `CalculatorHistoryStore`,
-`CurrencyRateStore`, `FrequentEmojiStore`, `CalendarStore`), the managers, monitors and clocks
-(`ClipboardManager`, the opt-in `ClipboardTextIndexer`, the opt-in `SettingsFileRepository`, the
-`SettingsBindingSet` it shares with iCloud Sync,
-`HotKeyManager`, `HyperKeyManager`, `RunningAppsMonitor`,
-`SnippetKeywordListener`), the shared state
-(`AppSettings`, `PaletteState`, `FileSearchSession`, `MenuSearchSession`, `UninstallSession`,
-`MeetingClock`), `NotesStore`, the twenty-two feature coordinators (`CloudSyncCoordinator` owns the
-opt-in iCloud Sync session) and the
-window controllers.
+`AppCore.shared` is the main-actor composition root in the main app and Settings process. It wires
+shared stores, coordinators, managers and window controllers. Give each resource one owner that
+can start and stop it. For example, `AppCore` creates `WidgetCoordinator`, which owns its flight
+tracker and cancels its playback task on teardown. Keep feature-specific state with that owner
+even when it lasts for the whole app session.
 
-`AppDelegate.applicationDidFinishLaunching` calls `AppCore.shared.start(launchedByUser:)` and nothing
-else; the delegate only reads the launch Apple Event to tell a plain open from a login-item or URL
-launch. That is the one wiring point, and `start` reads as the app's whole boot sequence in one screen.
+Views can read stores to render state. Route feature actions through the coordinator so all callers
+get the same confirmation and policy checks. Prefer injecting the coordinator through `@Environment`
+when a view only needs that feature. Shared surfaces such as `RootPaletteView` also receive `AppCore`
+through the environment and can use it to reach coordinators.
 
-**Feature actions live on that feature's coordinator, and a view must never reach past a coordinator
-into a store to mutate it.** That is the rule; `AppCore` holds only the closure wiring that connects a
-hotkey to a coordinator. Views inject `AppCore` through `@Environment` and use it as the _locator_ for
-those coordinators: `core.quicklinkCoordinator.deleteQuicklink(…)` is the shape, and the alternative
-is injecting fifteen coordinators separately for no gain. Reading a store off `AppCore` to render it is
-fine too; deciding something with one is what the rule forbids. `showNotice`, `confirm`,
-`reportFailure`, `showMessage` and `pickVolume` are forwarders on `AppCore` itself, so
-`DialogController` and `MessageHUDController` stay single-owned.
+Both processes call `load()` to apply preferences and load shared state. Keep global hotkey
+registration, event taps and clipboard polling out of `load()`. Only the main app starts them.
 
-New long-lived state belongs on `AppCore`, wired in `load()` when Settings' own process needs it too,
-otherwise in `start()`. Do not create a competing singleton: this is a singleton, not a container.
-
-`start(launchedByUser:)` is the main app's boot: `load()` (preferences applied, stores read, hotkey bindings
-loaded, nothing registered, tapped or polled), then everything that runs an engine. `startSettings()` is
-the Settings process's: `load()` plus its line to the main app. Neither role checks the other's at run
-time; the split is the boundary.
+- In the main app, `AppDelegate.applicationDidFinishLaunching` calls `start(launchedByUser:)`.
+  It loads hotkey bindings after `load()` and starts the app's engines.
+- In Settings, `startSettings()` loads state for the panes and connects to the main app.
 
 Clipboard text recognition runs outside the process. `AppCore` owns the indexer;
 the stateless `ClipboardTextWorker` runs one bundled `ClipboardTextHelper` per item, from
@@ -202,7 +186,7 @@ read and a menu of hosted rows are AppKit's to own.
   standalone `Open Camera` command. See [features/camera.md](features/camera.md) and
   [features/calendar.md](features/calendar.md).
 - **HUDs** are separate, because a dialog asks and a HUD reports: `MessageHUDController` (the pill) and
-  `VolumeHUDController` (the level box), both over a shared `HUDPresenter` that owns the
+  `VolumeHUDController` (volume and microphone mute), both over a shared `HUDPresenter` that owns the
   one-at-a-time, auto-dismiss and fade policy. See [ui.md](ui.md#dialogs--hud).
 
 `NSAlert` is never used, and that is load-bearing. Appearance is a setting: `AppCore.applyAppearance()`
@@ -216,15 +200,15 @@ projects `AppSettings.iconStyle` into `IconCache.style` (see [ui.md](ui.md#icon-
 
 Tinycast is the main app and the processes it starts, and each of those links to the main app alone.
 
-| Process               | Runs                                                              | Lives                                  |
-| --------------------- | ----------------------------------------------------------------- | -------------------------------------- |
-| Main app              | every engine and every long-lived store                           | launch to quit                         |
-| Settings              | this executable again, `--role=settings`                          | while its window is open               |
+| Process               | Runs                                                                | Lives                                  |
+| --------------------- | ------------------------------------------------------------------- | -------------------------------------- |
+| Main app              | every engine and every long-lived store                             | launch to quit                         |
+| Settings              | this executable again, `--role=settings`                            | while its window is open               |
 | Color sampler         | this executable again, `--role=color-sampler`, with AppKit’s picker | one foreground color selection         |
-| `ClipboardTextHelper` | text recognition and the thumbnail for one clipboard item         | one item                               |
-| `FileIndexHelper`     | the File Search crawl                                             | one crawl                              |
-| Tinycast Dictation    | the dictation model adapters, as a helper app with its own bundle | until the idle delay or a model switch |
-| An extension          | one installed extension's commands, never a `ProcessRole`         | until `stop` or the idle delay         |
+| `ClipboardTextHelper` | text recognition and the thumbnail for one clipboard item           | one item                               |
+| `FileIndexHelper`     | the File Search crawl                                               | one crawl                              |
+| Tinycast Dictation    | the dictation model adapters, as a helper app with its own bundle   | until the idle delay or a model switch |
+| An extension          | one installed extension's commands, never a `ProcessRole`           | until `stop` or the idle delay         |
 
 Three rules decide where new work runs:
 
@@ -277,8 +261,9 @@ and nothing is copied.
   pane keeps the user's latest input while the main app catches up. Each process writes the
   resulting values into its defaults before its stores reload, since cfprefsd delivers writes late.
   Quicklinks, chat presets, custom quick actions, the login item and the learning stores (ranking,
-  frequent emoji, calculator history) are domains, re-read whole; the ranking's write settles before the
-  peer is told. A store a pane writes outside defaults must be a `SharedDomain`, or the main app writes
+  frequent emoji, calculator history) are domains, re-read whole. Presets wait until AI is enabled.
+  The ranking's write settles before the peer is told. A store a pane writes outside defaults must
+  be a `SharedDomain`, or the main app writes
   its stale copy back; `AppCore` binds every case in a switch, so a new one fails to build until both
   roles can re-read it.
   Every `reload()` assigns only what differs, so side effects still run from the main app's `track` sinks,
@@ -296,8 +281,8 @@ and nothing is copied.
 
 ## Observation
 
-35 types are `@MainActor @Observable`. Nothing uses `ObservableObject` or `@Published`, and views read
-state through `@Environment` rather than `@EnvironmentObject`.
+Views observe `@MainActor` state through Observation. Shared values enter the view hierarchy
+through `@Environment`.
 
 Three things about this model are easy to get wrong:
 
@@ -317,12 +302,10 @@ are required; removing the `Task` reads the old value.
 
 ## Concurrency
 
-The target builds in **Swift 6 language mode**, so data-race violations are hard errors. Almost
-everything is `@MainActor`; cross-actor model types are `Sendable`. Heavy and IO-bound work (the app
-scan, image decode, the settings-pane scan, shell execution, the FX rate fetch) is pushed off-main as
-`nonisolated static` functions driven by `Task.detached`. There is exactly one actor, deliberately.
-
-House idioms for the sharp edges:
+UI and app state live on `@MainActor`. Workers return values for the owner to apply after checking
+that the result is still relevant. For example, `CurrencyRateStore` coordinates requests on the
+main actor and uses `@concurrent` functions for cache I/O, fetching and decoding. Choose isolation
+and task lifetimes according to the [concurrency guidelines](standards.md#concurrency-and-lifetime).
 
 - Block-observer lifetimes go through the RAII `NotificationToken` (`Platform/NotificationToken.swift`)
   rather than removal in a `deinit`.
@@ -342,7 +325,7 @@ Tinycast/
   App/              @main, AppDelegate, AppCore (the composition root), ProcessRole, SettingsApp,
                     SharedStateMirror
   DesignSystem/     Theme (the token source), KeyCapChip, SymbolImage,
-                    GlassEffectView, PopoverMenu, SettingsComponents, Scrolling/, Interaction/
+                    GlassEffectView, PopoverMenu, Scrolling/, Interaction/
   Platform/         system shims and shared utilities, including Files/, Images/, Input/,
                     Localization/, Permissions/, Processes/ and Compression/
   Resources/        the string catalogs, emoji keyword tables and NowPlaying.js
@@ -359,8 +342,8 @@ Tinycast/
     WindowManagement/
                     shared placement and window access, Layouts/ and Rooms/
     …               one directory per feature
-    Settings/       the Settings shell only: SettingsCoordinator, its window and process controllers,
-                    the main app link, the root/sidebar/detail views, the chrome,
+    Settings/       SettingsCoordinator, its window and process controllers, the main app link,
+                    the root/sidebar/detail views, the chrome, SettingsComponents,
                     navigation types, SettingsTab, AppSettings, AppSettingsKey, the settings file
                     (Model/, Service/, SettingsFileSchema), and Panes/ for cross-feature settings
 Helpers/            ClipboardTextHelper/, DictationHelper/ and FileIndexHelper/

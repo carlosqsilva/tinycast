@@ -577,7 +577,8 @@ and the Actions menu's own chords, and dies with the window.
   since it may be a price.
 - **The local `SyntaxHighlighting` package tokenizes code.** Its Foundation-only
   `SyntaxHighlighter.tokens(in:language:)` walks a fenced block's UTF-16 once and returns
-  non-overlapping `SyntaxToken`s, which `ChatMarkdownRenderer` paints from `Theme.Colors.Syntax`.
+  non-overlapping `SyntaxToken`s. Chat and extension documents use `MarkdownSyntax` to apply
+  `Theme.Colors.Syntax` to the corresponding ranges.
   `SyntaxLanguage(named:)` maps the fence's name and its usual aliases: Swift, JavaScript,
   TypeScript, Python, Java, Kotlin, C, C++, Objective-C, C#, Go, Rust, Ruby, PHP, Lua, SQL, shell,
   Dockerfile, JSON, YAML, TOML and INI through one table-driven `SyntaxGrammar`, and markup,
@@ -1113,6 +1114,9 @@ A preset is a name, a glyph, instructions, an optional model (`nil` follows AI C
 by `createdAt`, under the same rules as `CustomQuickActionStore`: name and instructions must be
 non-empty, a write lands on disk before the list moves, and a file that will not decode makes every
 mutation refuse rather than write over it.
+
+Both processes check the AI switch before reading the preset file, including on shared-state
+notifications. Turning AI on loads the current file even if Settings was already open.
 
 Settings → AI → **Chat Presets** lists them; the pencil opens `ChatPresetEditorPanel` and the trash
 asks through a `confirmationDialog` first. Chats a deleted preset started keep their stamp.

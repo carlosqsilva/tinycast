@@ -29,6 +29,9 @@ in `Features/Settings/` (`Model/`, `Service/`, `SettingsFileSchema.swift`), the 
 
 ## Layout
 
+`appearance.showWidgetsInCompactMode` defaults to `false`. Set it to `true` to show the
+configured row below Search in Compact mode. The shortcut list stays saved.
+
 `appearance.widgets` holds the [launcher widget row](widgets.md). The example places Agenda
 between Weather and World Clocks. A valid object includes all four fields. Cards have unique
 identifiers and widths in twelfths. Use an empty array to clear the row or set `hidden` to keep
@@ -217,11 +220,15 @@ in `commands.builtIn`) by their ID after `command:`. App Launcher and Dictation 
 
 ## Adding a setting
 
-1. Add the property to its store as usual, with its `AppSettingsKey` and its
-   `SettingsBackupCoverage` entry.
-2. Add a `SettingsFileKey` case in pane order, its raw value the `section.name` path.
-3. Bind it in `SettingsFileSchema`; an enum conforms to `SettingsFileRawValue`, or to
-   `SettingsFileToken` when its file spelling differs from its raw value.
-4. Run its side effect from a `track` sink in `AppCore`.
+First decide whether the setting belongs in the file. Keep consent flags, content and
+machine-specific state out of the mirror. For a new `AppSettingsKey`, record the separate
+[backup decision](backup.md#invariants) in `SettingsBackupCoverage`. For instance, the flight
+number can appear in the file but stays out of backups.
 
-A consent flag, content or machine state gets no key.
+For a setting the file should carry, follow these steps.
+
+1. Add a `SettingsFileKey` case in pane order with the `section.name` path as its raw value.
+2. Bind it in `SettingsFileSchema`. Use `SettingsFileRawValue` for an enum or `SettingsFileToken`
+   when its file spelling differs from its raw value.
+3. If the setting triggers an effect, observe it through `AppCore.track` so a file edit works
+   even when the pane is closed.

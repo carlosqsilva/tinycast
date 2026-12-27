@@ -55,9 +55,8 @@ extension WidgetCoordinator {
     }
 
     func primaryTitle(_ kind: LauncherWidget) -> String {
-        if let tab = setup(for: kind) {
-            if kind == .flightTracker { return String(localized: "Add a Flight") }
-            return tab == .widgets ? String(localized: "Choose City") : tab.title
+        if let setup = setup(for: kind) {
+            return setup.tab == .widgets ? setup.status.detail : setup.tab.title
         }
         switch kind {
         case .extensionCommand: return title(for: kind)
@@ -93,9 +92,9 @@ extension WidgetCoordinator {
 
     func activate(_ kind: LauncherWidget) {
         guard layout.visible.contains(where: { $0.kind == kind }) else { return }
-        if let tab = setup(for: kind) {
+        if let setup = setup(for: kind) {
             return showSettings(
-                tab, revealing: kind == .flightTracker ? .section(.widgetsFlightTracker) : nil)
+                setup.tab, revealing: kind == .flightTracker ? .section(.widgetsFlightTracker) : nil)
         }
         switch kind {
         case .extensionCommand(let id):
@@ -164,12 +163,12 @@ extension WidgetCoordinator {
     func resizeSelected(by step: Int) -> Bool {
         let palette = core.palette
         let layout = self.layout
-        guard palette.mode == .launcher, !core.paletteCoordinator.paletteIsCollapsed, !palette.menuOpen,
+        guard palette.mode == .launcher, !palette.menuOpen,
             !palette.isComposing, palette.query.isEmpty, palette.selection == 0,
-            let first = layout.visible.first?.kind, !layout.sizes.isEmpty,
+            let kind = core.paletteCoordinator.presentation.selectedWidget(
+                palette.selectedWidget, in: layout.visible), !layout.sizes.isEmpty,
             layout.slots.count == settings.widgetLayout.slots.count
         else { return false }
-        let kind = palette.selectedWidget ?? first
         if let size = layout.size(for: kind, step: step) { settings.widgetLayout.resize(kind, to: size) }
         return true
     }
@@ -187,7 +186,7 @@ extension WidgetCoordinator {
 
     func menuSource(_ kind: LauncherWidget) -> MenuSource {
         MenuSource(
-            kind: kind, layout: layout, setup: setup(for: kind),
+            kind: kind, layout: layout, setup: setup(for: kind)?.tab,
             folder: kind == .notes ? notesFolder : nil,
             place: kind == .weather ? settings.weatherPlace : nil,
             flight: kind == .flightTracker ? flightNumber : nil,

@@ -70,7 +70,9 @@ enum Theme {
     enum Size {
         static let panelWidth: CGFloat = 750
         static let extensionPreviewPaneMinimumWidth: CGFloat = 300
+        static let extensionMetadataWidth: CGFloat = 232
         static let extensionMarkdownImageHeight: CGFloat = 160
+        static let extensionInlineImageLimit = CGSize(width: 160, height: 32)
         static let extensionFormMinimumColumnWidth: CGFloat = 150
         static let panelHeight: CGFloat = 475
         /// Opening size on a first run and the floor: below it the title bar's own parts collide.
@@ -105,6 +107,7 @@ enum Theme {
         /// Room above the search row, constant so typing never shifts the bar.
         static let headerPadding: CGFloat = 10
         static let compactHeight: CGFloat = headerHeight + headerPadding * 2
+        static let widgetRowHeight: CGFloat = 64
         /// Native glass contours and interaction effects draw outside their layout bounds.
         static let paletteGlassOutset: CGFloat = 4
         /// How close a dragged palette must be to the invisible vertical centre line.

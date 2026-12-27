@@ -2,7 +2,7 @@ import Foundation
 
 @MainActor
 extension SettingsBackup {
-    static func gather(from core: AppCore) -> SettingsBackup {
+    static func gather(from core: AppCore, includingQuicklinks: Bool) throws -> SettingsBackup {
         let s = core.settings
         var backup = SettingsBackup()
         backup.settings = SettingsData(
@@ -27,6 +27,7 @@ extension SettingsBackup {
             calcNumberStyle: s.calcNumberStyle.rawValue,
             interfaceSize: s.interfaceSize.rawValue,
             compactMode: s.compactMode,
+            showWidgetsInCompactMode: s.showWidgetsInCompactMode,
             widgetLayout: s.widgetLayout,
             compactBarCommands: s.compactBarCommands.map(\.rawValue),
             searchScopes: s.searchScopes,
@@ -125,7 +126,7 @@ extension SettingsBackup {
         backup.hotkeys = hotkeys
 
         backup.customCommands = core.customCommands.commands
-        backup.quicklinks = core.quicklinks.quicklinks
+        if includingQuicklinks { try backup.gatherQuicklinks(from: core.quicklinks) }
         backup.windowLayouts = core.windowLayouts.layouts
         backup.windowRooms = core.rooms.rooms
         backup.customWindowSizes = core.customWindowSizes.sizes
@@ -135,6 +136,12 @@ extension SettingsBackup {
         backup.launcherAliases = core.aliases.aliases
         backup.pinnedEmoji = core.pinnedEmoji.glyphs
         return backup
+    }
+
+    mutating func gatherQuicklinks(from store: QuicklinkStore) throws(QuicklinkError) {
+        // An empty array replaces the recipient's entire library.
+        guard store.isAvailable else { throw .storageUnavailable }
+        quicklinks = store.quicklinks
     }
 
     func apply(to core: AppCore, into summary: inout ApplySummary) {
@@ -268,6 +275,10 @@ extension SettingsBackup {
         }
         if let flag = s.compactMode {
             settings.compactMode = flag
+            count += 1
+        }
+        if let flag = s.showWidgetsInCompactMode {
+            settings.showWidgetsInCompactMode = flag
             count += 1
         }
         if let layout = s.widgetLayout, WidgetLayout.valid(layout) {
